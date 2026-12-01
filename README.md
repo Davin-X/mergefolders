@@ -111,6 +111,8 @@ For your own files, swap in your folder paths. Quote paths with spaces, or drag 
 
 **Folders.** Empty folders move too. Sources left empty after the merge are removed, unless you use `--keep`. Finder's hidden `.DS_Store` files are skipped.
 
+**Bundles.** Apps, photo libraries, Pages documents and other folders that macOS shows as one file are never merged inside. Each moves whole, so a second `Tool.app` becomes `Tool (2).app`. They are recognised by file extension.
+
 **Undo.** Each merge is logged in `~/Library/Logs/MergeFolders/`. **Undo Merge** or `mergefolders --undo` moves every file back and removes folders the merge created, once they are empty. A file that was since deleted, or whose old path is now taken, is reported and left alone; free the path and run the same undo again. Logs older than 90 days are deleted.
 
 **Stopping partway.** Moves happen one at a time. If a merge stops or you cancel it, finished moves stay in place and can still be undone. A source that cannot be fully read is left untouched while the others merge.
