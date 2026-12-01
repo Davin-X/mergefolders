@@ -8,6 +8,7 @@
 # directory, so same-named subfolders merge. A name clash is never overwritten:
 # the incoming item becomes "name (2).ext". Empty source folders are removed
 # unless --keep. Files passed directly are moved into DIR as well.
+# Bundles (apps, photo libraries, ...) are never merged inside; each moves as one item.
 set -u
 
 VERSION=0.3.1
@@ -145,6 +146,7 @@ Usage: $PROG [--to DIR] [--dry-run] [--keep] [--notify] ITEM...
 Move the contents of each ITEM (folder or file) into DIR. Folders merge
 recursively: same-named subfolders combine, files keep their relative paths.
 Existing names are never overwritten; the incoming item becomes "name (2).ext".
+Apps, photo libraries and other bundles move whole.
 
   --to DIR    destination folder (default: choose one in Finder)
   --dry-run   print what would move; change nothing
@@ -204,6 +206,29 @@ else
   # filesystem's own case rules.
   SHADOW=$(mktemp -d) || die "cannot create a temp folder"
 fi
+
+# Folders macOS shows as one file. Mixing two of them breaks them, so they move whole.
+# shortcut: matched by extension; add one here when a bundle type is missed.
+BUNDLE_EXTS="app appex bundle framework plugin kext xpc prefPane saver qlgenerator component pkg mpkg
+  photoslibrary photolibrary aplibrary migratedphotolibrary musiclibrary tvlibrary imovielibrary fcpbundle theater
+  rtfd pages numbers key xcodeproj xcworkspace playground logicx band sparsebundle download lrdata pvm utm vmwarevm"
+BUNDLE_NAMES=()
+BUNDLE_RE=""
+for ext in $BUNDLE_EXTS; do
+  BUNDLE_NAMES+=(-o -iname "*.$ext")
+  BUNDLE_RE="$BUNDLE_RE|$ext"
+done
+BUNDLE_NAMES=("${BUNDLE_NAMES[@]:1}")
+BUNDLE_RE="\\.(${BUNDLE_RE#|})\$"
+
+# Takes a folder's path; matches on its name alone, ignoring case.
+is_bundle() {
+  local found=1
+  shopt -s nocasematch
+  [[ ${1##*/} =~ $BUNDLE_RE ]] && found=0
+  shopt -u nocasematch
+  return $found
+}
 
 # "photo.jpg" -> "photo (2).jpg"; ".env" -> ".env (2)"; ".config.json" -> ".config (2).json"; "noext" -> "noext (2)"
 claimed() { [ -n "$SHADOW" ] && { [ -e "$SHADOW$1" ] || [ -L "$SHADOW$1" ]; }; }
@@ -290,11 +315,17 @@ for arg in "$@"; do
       ancestor=${ancestor%/*}
     done
 
+    if is_bundle "$arg"; then
+      move_item "$arg" "${arg##*/}"
+      continue
+    fi
+
     # Snapshot the file list before moving anything: emptying a tree while
     # `find` walks it makes BSD find skip siblings.
     list=$(mktemp) || die "cannot create a temp file"
     LIST=$list
-    if ! find "$src" -mindepth 1 -name .DS_Store -prune -o \( -type f -o -type l -o -type d -empty \) -print0 > "$list"; then
+    if ! find "$src" -mindepth 1 -name .DS_Store -prune -o -type d \( "${BUNDLE_NAMES[@]}" \) -prune -print0 \
+        -o \( -type f -o -type l -o -type d -empty \) -print0 > "$list"; then
       printf 'failed: cannot list all files in %s; left it untouched\n' "$arg" >&2
       FAILED=$((FAILED + 1))
       rm -f -- "$list"
@@ -304,7 +335,7 @@ for arg in "$@"; do
       [ "$STOP" -eq 0 ] || break
       rel=${file#"$src"/}
       # An empty folder only has to exist in DEST; one already there needs nothing.
-      [ -d "$file" ] && [ ! -L "$file" ] && [ -d "${DEST%/}/$rel" ] && continue
+      [ -d "$file" ] && [ ! -L "$file" ] && [ -d "${DEST%/}/$rel" ] && ! is_bundle "$file" && continue
       move_item "$file" "$rel"
     done < "$list"
     rm -f -- "$list"
@@ -312,8 +343,16 @@ for arg in "$@"; do
     # After a cancel, unmoved empty folders are still source content, so leave them.
     if [ "$KEEP" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] && [ "$STOP" -eq 0 ]; then
       # .DS_Store is not moved, so drop it before pruning or the folder survives.
-      find "$src" -name .DS_Store -delete 2>/dev/null || true
-      find "$src" -depth -type d -empty -delete 2>/dev/null || true
+      # A bundle still here failed to move; leave its insides alone. -delete rules out -prune.
+      # Paths are relative to src, so a source chosen inside a bundle is still cleaned.
+      inside=()
+      for pattern in "${BUNDLE_NAMES[@]}"; do
+        case $pattern in -o|-iname) ;; *) inside+=(! -ipath "./$pattern/*") ;; esac
+      done
+      (cd "$src" || exit
+       find . -name .DS_Store "${inside[@]}" -delete 2>/dev/null
+       find . -depth -type d -empty "${inside[@]}" ! \( "${BUNDLE_NAMES[@]}" \) -delete 2>/dev/null)
+      rmdir -- "$src" 2>/dev/null || true
     fi
   else
     move_item "$arg" "${arg##*/}"

@@ -246,5 +246,45 @@ assert_contains "undo after cancel" "$out" "failed 0"
 [[ $(find "$tmp/ca" -type f | wc -l) -eq 5 && -d "$tmp/ca/zz-empty" && -z $(find "$tmp/cout" -mindepth 1) ]] || { echo "FAIL: cancel left files behind"; exit 1; }
 pass=$((pass + 1))
 
+# Same-named bundles are renamed whole, never mixed, and undo puts them back.
+mkdir -p "$tmp/ba/Tool.app/Contents/Empty" "$tmp/bout/Tool.app/Contents" "$tmp/Solo.APP/Contents"
+printf new > "$tmp/ba/Tool.app/Contents/Info.plist"; printf old > "$tmp/bout/Tool.app/Contents/Info.plist"
+printf s > "$tmp/Solo.APP/Contents/s"
+out=$("$script" --dry-run --to "$tmp/bout" "$tmp/ba" "$tmp/Solo.APP")
+assert_contains "bundle preview" "$out" "dry run: 2 would move, 1 would be renamed"
+log=$("$script" --to "$tmp/bout" "$tmp/ba" "$tmp/Solo.APP" | sed -n 's/^undo log: //p')
+[[ $(cat "$tmp/bout/Tool.app/Contents/Info.plist") = old && ! -e "$tmp/bout/Tool.app/Contents/Info (2).plist" &&
+   $(cat "$tmp/bout/Tool (2).app/Contents/Info.plist") = new && -d "$tmp/bout/Tool (2).app/Contents/Empty" &&
+   -f "$tmp/bout/Solo.APP/Contents/s" && ! -e "$tmp/ba" && ! -e "$tmp/Solo.APP" ]] || { echo "FAIL: bundle merge"; exit 1; }
+"$script" --undo "$log" >/dev/null || exit 1
+[[ $(cat "$tmp/ba/Tool.app/Contents/Info.plist") = new && -f "$tmp/Solo.APP/Contents/s" && ! -e "$tmp/bout/Tool (2).app" ]] ||
+  { echo "FAIL: bundle undo"; exit 1; }
+pass=$((pass + 1))
+
+# An empty bundle still moves when its name is taken.
+mkdir -p "$tmp/za/Empty.app" "$tmp/zout/Empty.app"
+"$script" --to "$tmp/zout" "$tmp/za" >/dev/null || exit 1
+[[ -d "$tmp/zout/Empty (2).app" ]] || { echo "FAIL: empty bundle"; exit 1; }
+pass=$((pass + 1))
+
+# A bundle that fails to move is left exactly as it was.
+mkdir -p "$tmp/na/sub/Keep.app/Empty" "$tmp/nout"
+printf x > "$tmp/na/sub/Keep.app/.DS_Store"
+ln -s "$tmp/original" "$tmp/nout/sub"
+if "$script" --to "$tmp/nout" "$tmp/na" >/dev/null 2>&1; then exit 1; fi
+[[ -d "$tmp/na/sub/Keep.app/Empty" && -f "$tmp/na/sub/Keep.app/.DS_Store" ]] || { echo "FAIL: unmoved bundle changed"; exit 1; }
+pass=$((pass + 1))
+mkdir -p "$tmp/na2/sub/Bare.app"
+if "$script" --to "$tmp/nout" "$tmp/na2" >/dev/null 2>&1; then exit 1; fi
+[[ -d "$tmp/na2/sub/Bare.app" ]] || { echo "FAIL: unmoved empty bundle removed"; exit 1; }
+pass=$((pass + 1))
+
+# A bundle passed directly keeps the destination checks.
+mkdir -p "$tmp/Self.app/Contents"
+out=$("$script" --to "$tmp/Self.app" "$tmp/Self.app" 2>&1) || exit 1
+assert_contains "bundle as its own destination" "$out" "is the destination"
+if out=$("$script" --to "$tmp/Self.app/Contents" "$tmp/Self.app" 2>&1); then exit 1; fi
+assert_contains "destination inside bundle" "$out" "destination is inside"
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
