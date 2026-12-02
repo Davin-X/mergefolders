@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for the mergefolders script. Run: bash tests/test_mergefolders.sh
 set -u
+shopt -s extglob
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 script="$here/../mergefolders"
 pass=0
@@ -135,17 +136,17 @@ assert_contains "live lock still refuses" "$out" "already running"
 [[ -f "$tmp/busy/file" && ! -e "$tmp/busyout/file" ]] || exit 1
 pass=$((pass + 1))
 
-# Concurrent test: two merges to same destination should serialize, not corrupt.
+# Two merges into one destination at once both succeed and keep both files.
 mkdir -p "$tmp/conc1/sub" "$tmp/conc2/sub" "$tmp/conc_out"
 printf a > "$tmp/conc1/sub/file"
 printf b > "$tmp/conc2/sub/file"
-"$script" --to "$tmp/conc_out" "$tmp/conc1" "$tmp/conc2" &
+"$script" --to "$tmp/conc_out" "$tmp/conc1" &
 p1=$!
-"$script" --to "$tmp/conc_out" "$tmp/conc1" "$tmp/conc2" &
+"$script" --to "$tmp/conc_out" "$tmp/conc2" &
 p2=$!
-wait "$p1" "$p2"
-# Both should succeed (one after the other); dest has both files with (2) suffix
-[[ -f "$tmp/conc_out/sub/file" && -f "$tmp/conc_out/sub/file (2)" ]] || exit 1
+wait "$p1" || { echo "FAIL: first concurrent merge"; exit 1; }
+wait "$p2" || { echo "FAIL: second concurrent merge"; exit 1; }
+[[ $(cat "$tmp/conc_out/sub/file" "$tmp/conc_out/sub/file (2)") = @(ab|ba) ]] || { echo "FAIL: concurrent result"; exit 1; }
 pass=$((pass + 1))
 
 # --version matches the single version source.
@@ -285,6 +286,98 @@ out=$("$script" --to "$tmp/Self.app" "$tmp/Self.app" 2>&1) || exit 1
 assert_contains "bundle as its own destination" "$out" "is the destination"
 if out=$("$script" --to "$tmp/Self.app/Contents" "$tmp/Self.app" 2>&1); then exit 1; fi
 assert_contains "destination inside bundle" "$out" "destination is inside"
+
+# Regressions. Each block uses its own folder and log folder.
+case_dir() { c="$tmp/case-$1"; mkdir -p "$c/bin"; export MERGEFOLDERS_LOG_DIR="$c/logs"; cd "$c" || exit 1; }
+check() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL: $1"; fi; }
+
+case_dir late-option; mkdir a out; touch a/f
+out=$("$script" --to out a --dry-run 2>&1)
+assert_contains "late option refused" "$out" "options go before"
+check "late option moved nothing" '[ -f a/f ]'
+
+case_dir unplugged; mkdir a out; touch a/f
+"$script" --to out a >/dev/null; mv out away
+out=$("$script" --undo 2>&1)
+assert_contains "undo without destination" "$out" "undo log kept"
+mv away out
+check "undo after reconnect" '"$script" --undo >/dev/null && [ -f a/f ]'
+
+case_dir removed-dirs; mkdir -p A/Same A/Junk out/Same Hollow; touch A/Junk/.DS_Store
+"$script" --to out A Hollow >/dev/null
+check "empty sources removed" '[ ! -e A ] && [ ! -e Hollow ]'
+check "removed folders restored" '"$script" --undo >/dev/null && [ -d A/Same ] && [ -d A/Junk ] && [ -d Hollow ] && [ -d out/Same ]'
+
+case_dir failed-dir; mkdir -p A/sub/E out real; ln -s ../real out/sub
+"$script" --to out A >/dev/null 2>&1
+check "unmoved empty folder kept" '[ -d A/sub/E ]'
+
+case_dir preview; mkdir -p A/Drafts B/Drafts out; touch B/Drafts/x
+out=$("$script" --dry-run --to out A B 2>&1)
+assert_contains "preview folder then file" "$out" "2 would move, 0 would be renamed, 0 skipped, 0 failed"
+out=$("$script" --dry-run --to out B A 2>&1)
+assert_contains "preview file then folder" "$out" "1 would move, 0 would be renamed, 0 skipped, 0 failed"
+"$script" --to out A B >/dev/null
+out=$("$script" --undo 2>&1)
+assert_contains "undo folder that received files" "$out" "restored 2 · failed 0"
+check "both sources back" '[ -d A/Drafts ] && [ -f B/Drafts/x ] && [ -z "$(ls out)" ]'
+
+case_dir closed-pipe; mkdir a out; touch a/f1 a/f2 a/f3
+printf '#!/bin/bash\n/bin/sleep 0.2; exec /bin/mv "$@"\n' > bin/mv; chmod +x bin/mv
+PATH="$c/bin:$PATH" "$script" --to out a 2>&1 | true
+check "closed pipe still logs every move" '"$script" --undo >/dev/null && [ -f a/f1 ] && [ -f a/f2 ] && [ -f a/f3 ]'
+
+case_dir interrupt; mkdir a out; touch a/f1 a/f2
+printf '#!/bin/bash\n/bin/mv "$@"; /bin/sleep 1\n' > bin/mv; chmod +x bin/mv
+set -m  # own process group, so INT reaches mv too, as Ctrl-C does
+PATH="$c/bin:$PATH" "$script" --to out a > run.log 2>&1 & cpid=$!
+/bin/sleep 0.5; kill -INT -- "-$cpid"; wait "$cpid"; status=$?
+set +m
+check "interrupted move is logged" '[ $status -eq 130 ] && grep -q "moved 1 .*failed 0" run.log && "$script" --undo >/dev/null && [ -f a/f1 ] && [ -f a/f2 ]'
+
+case_dir own-file; mkdir out; touch out/notes.txt
+"$script" --to out out/notes.txt >/dev/null 2>&1
+(cd out && "$script" --to . notes.txt >/dev/null 2>&1)
+check "file already in destination keeps its name" '[ -f out/notes.txt ] && [ ! -e "out/notes (2).txt" ]'
+
+case_dir no-log; mkdir a out; touch a/f blocker
+MERGEFOLDERS_LOG_DIR="$c/blocker/logs" "$script" --to out a >/dev/null 2>&1
+check "no log folder, nothing moves" '[ -f a/f ]'
+touch a/g
+printf '#!/bin/bash\ncase $* in */merge-*) echo "%s/missing/log" ;; *) exec /usr/bin/mktemp "$@" ;; esac\n' "$c" > bin/mktemp; chmod +x bin/mktemp
+out=$(PATH="$c/bin:$PATH" "$script" --to out a 2>&1)
+assert_contains "log write failure reported" "$out" "stopping. Not logged"
+check "log write failure stops the merge" '[ $(ls a | wc -l) -eq 1 ]'
+
+case_dir undo-running; mkdir a out; touch a/f1 a/f2 a/f3
+printf '#!/bin/bash\n/bin/sleep 2; exec /bin/mv "$@"\n' > bin/mv; chmod +x bin/mv
+PATH="$c/bin:$PATH" "$script" --to out a >/dev/null 2>&1 & cpid=$!
+/bin/sleep 3
+out=$("$script" --undo 2>&1)
+assert_contains "undo waits for the merge" "$out" "already running"
+wait "$cpid"
+check "log intact after refused undo" '"$script" --undo >/dev/null && [ -f a/f1 ] && [ -f a/f3 ]'
+
+case_dir bad-source; mkdir -p A/sub B; touch B/f
+"$script" --to A/sub B A >/dev/null 2>&1
+check "bad source refused before any move" '[ -f B/f ]'
+
+case_dir pipe-ignored; mkdir -p a/x b/x out; touch a/x/f1 b/x/f2 a/g
+(trap '' PIPE; "$script" --to out missing a b 2>&1) | true
+check "ignored SIGPIPE leaves a clean log" '[ -f out/g ] && "$script" --undo >/dev/null && [ -f a/g ] && [ -f a/x/f1 ] && [ -f b/x/f2 ]'
+
+case_dir hangup; mkdir a out; touch a/f1 a/f2
+printf '#!/bin/bash\n/bin/sleep 1; exec /bin/mv "$@"\n' > bin/mv; chmod +x bin/mv
+PATH="$c/bin:$PATH" "$script" --to out a >/dev/null 2>&1 & cpid=$!
+/bin/sleep 0.5; kill -HUP "$cpid"; wait "$cpid"
+check "move during hangup is logged" '"$script" --undo >/dev/null && [ -f a/f1 ] && [ -f a/f2 ]'
+
+case_dir undo-interrupt; mkdir a out; touch a/f1 a/f2 a/f3
+"$script" --to out a >/dev/null
+printf '#!/bin/bash\n/bin/sleep 1; exec /bin/mv "$@"\n' > bin/mv; chmod +x bin/mv
+PATH="$c/bin:$PATH" "$script" --undo >/dev/null 2>&1 & cpid=$!
+/bin/sleep 0.5; kill -TERM "$cpid"; wait "$cpid"; status=$?
+check "interrupted undo can be finished" '[ $status -eq 130 ] && "$script" --undo >/dev/null && [ -f a/f1 ] && [ -f a/f2 ] && [ -f a/f3 ]'
 
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

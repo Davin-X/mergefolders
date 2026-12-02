@@ -5,7 +5,7 @@ import Cocoa
 /// Launched as `MergeFolders --merge PATH...`, it shows what will merge, asks
 /// for a destination, and runs the bundled `mergefolders` script. Launched
 /// without arguments it explains how to turn the Finder extension on.
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow!
     private var sources: [URL] = []
     private var destination: URL?
@@ -66,6 +66,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
+    // Quitting or closing while the script runs would leave it moving files with no window.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        activeProcess == nil ? .terminateNow : .terminateCancel
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool { activeProcess == nil }
+
     private static func parseSources() -> [URL] {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--merge") else { return [] }
@@ -121,7 +128,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Asks GitHub for the latest release and offers a download link if it is newer:
     /// every time the app is opened by hand, at most once a week from a merge window.
     private func checkForUpdate(label: NSTextField, buttonFrame: NSRect) {
-        UserDefaults.standard.set(Date(), forKey: "lastUpdateCheck")
         guard let api = URL(string: "https://api.github.com/repos/Davin-X/mergefolders/releases/latest") else { return }
         var request = URLRequest(url: api, timeoutInterval: 10)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -131,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   let tag = json["tag_name"] as? String,
                   let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
                   page.host == "github.com" else { return }
+            UserDefaults.standard.set(Date(), forKey: "lastUpdateCheck")
             let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
             guard latest.compare(Self.currentVersion, options: .numeric) == .orderedDescending else { return }
             DispatchQueue.main.async {
@@ -224,6 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         window.title = title
         window.isReleasedWhenClosed = false
+        window.delegate = self
         return window
     }
 
@@ -358,18 +366,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.mergeButton.action = #selector(self.closeWindow)
                     self.previewButton.keyEquivalent = ""
                     self.mergeButton.keyEquivalent = "\r"
-                    // One undo per merge; after it, only closing is left.
+                    // Undo stays only until it succeeds; a failed one can be retried.
                     self.cancelButton.title = "Undo Merge"
                     self.cancelButton.action = #selector(self.undo)
-                    self.cancelButton.isHidden = mode == .undo || self.undoLog == nil
+                    // Esc meant Cancel; it must not trigger Undo.
+                    self.cancelButton.keyEquivalent = ""
+                    self.cancelButton.isHidden = (mode == .undo && !failed) || self.undoLog == nil
                 }
                 self.chooseButton.isEnabled = true
                 self.cancelButton.isEnabled = true
                 self.previewButton.isEnabled = !finished && (preview || failed)
                 self.mergeButton.isEnabled = true
                 self.selectionText.string = wasCancelled
-                    ? "Cancelled. Files already moved remain in the destination."
-                        + (self.undoLog == nil ? "" : " Click Undo Merge to put them back.")
+                    ? (preview ? "Preview cancelled. Nothing was moved."
+                        : "Cancelled. Files already moved remain in the destination."
+                            + (self.undoLog == nil ? "" : " Click Undo Merge to put them back."))
                     // The log path is for the Undo button, not for reading.
                     : output.components(separatedBy: "\n").filter { !$0.hasPrefix("undo log: ") }.joined(separator: "\n")
                 self.selectionText.scrollToBeginningOfDocument(nil)
