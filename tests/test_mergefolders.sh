@@ -350,12 +350,13 @@ assert_contains "log write failure reported" "$out" "stopping. Not logged"
 check "log write failure stops the merge" '[ $(ls a | wc -l) -eq 1 ]'
 
 case_dir undo-running; mkdir a out; touch a/f1 a/f2 a/f3
-printf '#!/bin/bash\n/bin/sleep 2; exec /bin/mv "$@"\n' > bin/mv; chmod +x bin/mv
+# the first move runs; the second is held until "go", so the merge is surely still running
+printf '#!/bin/bash\nif [ -e "%s/one" ]; then touch "%s/held"; for _ in {1..300}; do [ -e "%s/go" ] && break; /bin/sleep 0.1; done; fi\ntouch "%s/one"; exec /bin/mv "$@"\n' "$c" "$c" "$c" "$c" > bin/mv; chmod +x bin/mv
 PATH="$c/bin:$PATH" "$script" --to out a >/dev/null 2>&1 & cpid=$!
-/bin/sleep 3
+for _ in {1..300}; do [ -e held ] && break; /bin/sleep 0.1; done
 out=$("$script" --undo 2>&1)
 assert_contains "undo waits for the merge" "$out" "already running"
-wait "$cpid"
+touch go; wait "$cpid"
 check "log intact after refused undo" '"$script" --undo >/dev/null && [ -f a/f1 ] && [ -f a/f3 ]'
 
 case_dir bad-source; mkdir -p A/sub B; touch B/f
