@@ -35,8 +35,14 @@ cleanup() {
   [ -n "$LOCK" ] && rm -rf -- "$LOCK"
 }
 trap cleanup EXIT
+# A closed output pipe (the app quit) must not kill the script between a move and its log entry.
+# The echo drains the unsent text, which bash 3.2 would otherwise write into the next file, the undo log.
+trap 'exec >/dev/null 2>&1; echo' PIPE
 
 die() { printf '%s: %s\n' "$PROG" "$1" >&2; exit 1; }
+
+# If the caller ignores SIGPIPE, bash cannot trap it: call this before writing a log or capturing output.
+drain() { echo -n >/dev/null 2>&1; }
 
 # Remove a lock only if its owner is gone. The .takeover mutex makes the
 # check-and-remove atomic, so two waiters cannot delete each other's new lock.
@@ -67,47 +73,64 @@ acquire_lock() {
     fi
     # A merge killed with SIGKILL leaves its lock behind; take it over.
     take_stale_lock "$d"
-    mkdir "$d" 2>/dev/null && { printf '%s' $$ > "$d/pid"; LOCK=$d; return 0; }
     sleep 0.2
   done
   die "another merge is already running; try again shortly"
 }
 
 # Record a completed move so --undo can reverse it. NUL-separated: DEST, then src/target pairs.
+# An empty target means a source folder the merge removed.
 journal() {
-  local src=$1
+  local src=$1 ok=1
   case $src in /*) ;; *) src=$PWD/$src ;; esac
+  drain
   if [ -z "$JOURNAL" ]; then
-    if mkdir -p -- "$LOG_DIR" && JOURNAL=$(mktemp "$LOG_DIR/merge-$(date +%Y%m%d-%H%M%S)-XXXXXX"); then
-      printf '%s\0' "$DEST" >> "$JOURNAL"
+    if JOURNAL=$(trap '' INT TERM HUP; mktemp "$LOG_DIR/merge-$(date +%Y%m%d-%H%M%S)-XXXXXX") &&
+       printf '%s\0' "$DEST" >> "$JOURNAL"; then
       find "$LOG_DIR" -name 'merge-*' -mtime +90 -delete 2>/dev/null  # older merges are past undoing
       printf 'undo log: %s\n' "$JOURNAL"
     else
-      printf 'warning: cannot write the undo log in %s\n' "$LOG_DIR" >&2
-      JOURNAL=/dev/null
+      ok=0
     fi
   fi
-  printf '%s\0%s\0' "$src" "$2" >> "$JOURNAL"
+  drain  # again: the "undo log:" line above may not have gone out
+  [ "$ok" -eq 1 ] && printf '%s\0%s\0' "$src" "$2" >> "$JOURNAL" && return
+  printf 'failed: cannot write the undo log, stopping. Not logged: %s -> %s\n' "$src" "$2" >&2
+  FAILED=$((FAILED + 1))
+  STOP=1
 }
 
 # shortcut: does not recreate the .DS_Store files the merge deleted; log them too if users ask.
 undo_last() {
   local journal=${1-} item src target parent i
-  local -a rec=() keep=()
+  local -a rec=() keep=() emptied=()
   if [ -z "$journal" ]; then
     # shellcheck disable=SC2010  # journal() names these files; ls -t sorts by sub-second mtime
-    journal=$(ls -t "$LOG_DIR"/merge-* 2>/dev/null | grep -v '\.undone$' | head -n 1)
+    journal=$(ls -t "$LOG_DIR"/merge-* 2>/dev/null | grep -v '\.undone$' 2>/dev/null | head -n 1)
     [ -n "$journal" ] || die "no merge to undo"
   fi
   [ -f "$journal" ] || die "no such undo log (already undone?): $journal"
+  IFS= read -r -d '' DEST < "$journal" || die "the undo log is empty: $journal"
+  # An unplugged or renamed destination would look like every file was deleted.
+  [ -d "$DEST" ] || die "destination is not available, undo log kept: $DEST"
+  acquire_lock
+  # Read the entries only under the lock: a running merge is still appending them.
+  [ -f "$journal" ] || die "no such undo log (already undone?): $journal"
   while IFS= read -r -d '' item; do rec+=("$item"); done < "$journal"
   [ "${#rec[@]}" -ge 3 ] || die "the undo log is empty: $journal"
-  DEST=${rec[0]}
-  acquire_lock
+  trap 'STOP=1' TERM INT HUP
   i=$(( ${#rec[@]} - 2 ))
   while [ "$i" -ge 1 ]; do
+    if [ "$STOP" -eq 1 ]; then  # everything not reached yet stays in the log
+      keep=("${rec[@]:1:i+1}" ${keep[@]+"${keep[@]}"})
+      break
+    fi
     src=${rec[i]}; target=${rec[i+1]}
     i=$((i - 2))
+    if [ -z "$target" ]; then  # a source folder the merge removed
+      mkdir -p -- "$src" || { FAILED=$((FAILED + 1)); keep=("$src" "" ${keep[@]+"${keep[@]}"}); }
+      continue
+    fi
     if [ -e "$src" ] || [ -L "$src" ]; then
       printf 'failed (original path is in use): %s\n' "$src" >&2; FAILED=$((FAILED + 1))
       keep=("$src" "$target" ${keep[@]+"${keep[@]}"}); continue
@@ -115,26 +138,31 @@ undo_last() {
     if [ ! -e "$target" ] && [ ! -L "$target" ]; then
       printf 'failed (no longer in the destination): %s\n' "$target" >&2; FAILED=$((FAILED + 1)); continue
     fi
-    if mkdir -p -- "${src%/*}/" && mv -n -- "$target" "$src" && [ ! -e "$target" ] && [ ! -L "$target" ]; then
+    if mkdir -p -- "${src%/*}/" && (trap '' INT TERM HUP; exec mv -n -- "$target" "$src") && [ ! -e "$target" ] && [ ! -L "$target" ]; then
       MOVED=$((MOVED + 1))
-      # Drop folders the merge created that are now empty; rmdir never removes content.
-      parent=${target%/*}
-      while [ "$parent" != "${DEST%/}" ] && [ "${parent#"${DEST%/}"/}" != "$parent" ] && rmdir -- "$parent" 2>/dev/null; do
-        parent=${parent%/*}
-      done
+      emptied+=("${target%/*}")
     else
       printf 'failed: %s\n' "$target" >&2; FAILED=$((FAILED + 1))
       keep=("$src" "$target" ${keep[@]+"${keep[@]}"})
     fi
   done
+  # Drop folders the merge created that are now empty; rmdir never removes content.
+  # Only after every item is back: one of these folders may itself be an item to restore.
+  for parent in ${emptied[@]+"${emptied[@]}"}; do
+    while [ "$parent" != "${DEST%/}" ] && [ "${parent#"${DEST%/}"/}" != "$parent" ] && rmdir -- "$parent" 2>/dev/null; do
+      parent=${parent%/*}
+    done
+  done
   if [ "${#keep[@]}" -gt 0 ]; then
     # Keep only what can be retried; the old mtime keeps newer merges first for a bare --undo.
+    drain
     printf '%s\0' "$DEST" "${keep[@]}" > "$journal.tmp" && touch -r "$journal" "$journal.tmp" && mv -f -- "$journal.tmp" "$journal"
     printf 'run the same undo again to retry the failed items\n' >&2
   else
     mv -- "$journal" "$journal.undone"
   fi
   printf 'restored %d · failed %d\n' "$MOVED" "$FAILED"
+  [ "$STOP" -eq 0 ] || return 130
   [ "$FAILED" -eq 0 ]
 }
 
@@ -169,7 +197,11 @@ while [ $# -gt 0 ]; do
     -h|--help) usage; exit 0 ;;
     --) shift; break ;;
     -*) die "unknown option: $1" ;;
-    *) break ;;
+    *)
+      for a in "$@"; do  # a late --dry-run must not turn into a real merge
+        [[ $a != -* ]] || [ -e "$a" ] || [ -L "$a" ] || die "options go before the items: $a"
+      done
+      break ;;
   esac
 done
 
@@ -197,10 +229,11 @@ DEST=$(cd -P -- "$DEST" && printf '%s.' "$PWD") || die "cannot open $DEST"
 DEST=${DEST%.}
 
 # Finish the move in progress and log it before stopping, so Undo sees every move.
-trap 'STOP=1' TERM INT
+trap 'STOP=1' TERM INT HUP
 
 if [ "$DRY_RUN" -eq 0 ]; then
   acquire_lock
+  mkdir -p -- "$LOG_DIR" && [ -w "$LOG_DIR" ] || die "cannot write the undo log in $LOG_DIR; nothing was moved"
 else
   # Planned paths are mirrored here, so lookups stay fast and follow the
   # filesystem's own case rules.
@@ -236,8 +269,6 @@ claimed() { [ -n "$SHADOW" ] && { [ -e "$SHADOW$1" ] || [ -L "$SHADOW$1" ]; }; }
 unique_path() {
   local p=$1 dir name base ext n=2 q
   dir=${p%/*}; name=${p##*/}
-  [ "$dir" = "$p" ] && dir="."
-  [ -z "$dir" ] && dir="/"
   base=$name
   ext=""
   if [[ $name == *.* ]]; then
@@ -246,7 +277,6 @@ unique_path() {
     [ -z "$base" ] && { base=$name; ext=""; }
   fi
   q=$p
-  n=2
   while claimed "$q" || [ -e "$q" ] || [ -L "$q" ]; do
     q="$dir/$base ($n)$ext"
     n=$((n + 1))
@@ -256,6 +286,13 @@ unique_path() {
 
 move_item() {
   local src=$1 rel=$2 target parent
+  # An item picked from inside DEST would only clash with itself.
+  case $src in */*) parent=${src%/*} ;; *) parent=. ;; esac
+  if [ "${parent:-/}" -ef "$DEST" ]; then
+    printf 'skip (already in the destination): %s\n' "$src" >&2
+    SKIPPED=$((SKIPPED + 1))
+    return
+  fi
   target=${DEST%/}/$rel
   parent=${target%/*}
   while [ -n "$parent" ] && [ "$parent" != "$DEST" ]; do
@@ -275,19 +312,42 @@ move_item() {
   fi
   if [ "$DRY_RUN" -eq 1 ]; then
     [ -d "$SHADOW${target%/*}" ] || mkdir -p -- "$SHADOW${target%/*}"
-    : > "$SHADOW$target"
+    if [ -d "$src" ] && [ ! -L "$src" ] && ! is_bundle "$src"; then
+      mkdir -p -- "$SHADOW$target"
+    else
+      : > "$SHADOW$target"
+    fi
     printf 'would move: %s -> %s\n' "$src" "$target"
     MOVED=$((MOVED + 1))
     return
   fi
-  if mv -n -- "$src" "$target" && [ ! -e "$src" ] && [ ! -L "$src" ]; then
+  # mv ignores Ctrl-C and cancel, so the move in progress finishes.
+  if (trap '' INT TERM HUP; exec mv -n -- "$src" "$target") && [ ! -e "$src" ] && [ ! -L "$src" ]; then
     MOVED=$((MOVED + 1))
     journal "$src" "$target"
   else
     printf 'failed: %s\n' "$src" >&2
+    if { [ -e "$src" ] || [ -L "$src" ]; } && { [ -e "$target" ] || [ -L "$target" ]; }; then
+      printf 'a partial copy may be at: %s (check both before deleting either)\n' "$target" >&2
+    fi
     FAILED=$((FAILED + 1))
   fi
 }
+
+# Refuse a bad source before anything moves, not halfway through.
+for arg in "$@"; do
+  while [[ $arg == ?*/ ]]; do arg=${arg%/}; done
+  [ -d "$arg" ] && [ ! -L "$arg" ] || continue
+  [ ! "$arg" -ef / ] || die "refusing to merge the filesystem root"
+  [ ! "$arg" -ef "$DEST" ] || continue
+  # Destination inside source means the merge would eat its own output.
+  # Compare directory identities to handle aliases and case-insensitive volumes.
+  ancestor=$DEST
+  while [ -n "$ancestor" ]; do
+    [ ! "$ancestor" -ef "$arg" ] || die "destination is inside $arg; choose another folder"
+    ancestor=${ancestor%/*}
+  done
+done
 
 for arg in "$@"; do
   [ "$STOP" -eq 0 ] || break
@@ -299,22 +359,14 @@ for arg in "$@"; do
   fi
 
   if [ -d "$arg" ] && [ ! -L "$arg" ]; then
+    drain
     src=$(cd -P -- "$arg" && printf '%s.' "$PWD") || { printf 'skip (unreadable): %s\n' "$arg" >&2; SKIPPED=$((SKIPPED + 1)); continue; }
     src=${src%.}
-    [ ! "$src" -ef / ] || die "refusing to merge the filesystem root"
     if [ "$src" -ef "$DEST" ]; then
       printf 'skip (is the destination): %s\n' "$arg" >&2
       SKIPPED=$((SKIPPED + 1))
       continue
     fi
-    # Destination inside source means the merge would eat its own output.
-    # Compare directory identities to handle aliases and case-insensitive volumes.
-    ancestor=$DEST
-    while [ -n "$ancestor" ]; do
-      [ ! "$ancestor" -ef "$src" ] || die "destination is inside $arg; choose another folder"
-      ancestor=${ancestor%/*}
-    done
-
     if is_bundle "$arg"; then
       move_item "$arg" "${arg##*/}"
       continue
@@ -324,6 +376,7 @@ for arg in "$@"; do
     # `find` walks it makes BSD find skip siblings.
     list=$(mktemp) || die "cannot create a temp file"
     LIST=$list
+    failed_before=$FAILED
     if ! find "$src" -mindepth 1 -name .DS_Store -prune -o -type d \( "${BUNDLE_NAMES[@]}" \) -prune -print0 \
         -o \( -type f -o -type l -o -type d -empty \) -print0 > "$list"; then
       printf 'failed: cannot list all files in %s; left it untouched\n' "$arg" >&2
@@ -335,32 +388,35 @@ for arg in "$@"; do
       [ "$STOP" -eq 0 ] || break
       rel=${file#"$src"/}
       # An empty folder only has to exist in DEST; one already there needs nothing.
-      [ -d "$file" ] && [ ! -L "$file" ] && [ -d "${DEST%/}/$rel" ] && ! is_bundle "$file" && continue
+      [ -d "$file" ] && [ ! -L "$file" ] && { [ -d "${DEST%/}/$rel" ] || [ -d "$SHADOW${DEST%/}/$rel" ]; } &&
+        ! is_bundle "$file" && continue
       move_item "$file" "$rel"
     done < "$list"
-    rm -f -- "$list"
 
-    # After a cancel, unmoved empty folders are still source content, so leave them.
-    if [ "$KEEP" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] && [ "$STOP" -eq 0 ]; then
+    # After a cancel or failure, unmoved empty folders are still source content, so leave them.
+    if [ "$KEEP" -eq 0 ] && [ "$DRY_RUN" -eq 0 ] && [ "$STOP" -eq 0 ] && [ "$FAILED" -eq "$failed_before" ]; then
       # .DS_Store is not moved, so drop it before pruning or the folder survives.
-      # A bundle still here failed to move; leave its insides alone. -delete rules out -prune.
+      # Never clean inside a bundle. -delete rules out -prune.
       # Paths are relative to src, so a source chosen inside a bundle is still cleaned.
       inside=()
       for pattern in "${BUNDLE_NAMES[@]}"; do
         case $pattern in -o|-iname) ;; *) inside+=(! -ipath "./$pattern/*") ;; esac
       done
-      (cd "$src" || exit
+      (trap '' INT TERM HUP; cd "$src" || exit
        find . -name .DS_Store "${inside[@]}" -delete 2>/dev/null
-       find . -depth -type d -empty "${inside[@]}" ! \( "${BUNDLE_NAMES[@]}" \) -delete 2>/dev/null)
-      rmdir -- "$src" 2>/dev/null || true
+       find . -mindepth 1 -depth -type d -empty "${inside[@]}" ! \( "${BUNDLE_NAMES[@]}" \) -delete -print0 2>/dev/null) > "$list"
+      # Log every removed folder so undo can recreate it.
+      while IFS= read -r -d '' dir; do journal "$src/${dir#./}" ""; done < "$list"
+      rmdir -- "$src" 2>/dev/null && journal "$src" ""
     fi
+    rm -f -- "$list"
   else
     move_item "$arg" "${arg##*/}"
   fi
 done
 
 if [ "$DRY_RUN" -eq 1 ]; then
-  printf 'dry run: %d would move, %d would be renamed\n' "$MOVED" "$RENAMED"
+  printf 'dry run: %d would move, %d would be renamed, %d skipped, %d failed\n' "$MOVED" "$RENAMED" "$SKIPPED" "$FAILED"
 else
   printf 'moved %d · renamed %d · skipped %d · failed %d\n' "$MOVED" "$RENAMED" "$SKIPPED" "$FAILED"
 fi
