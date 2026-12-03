@@ -44,6 +44,21 @@ die() { printf '%s: %s\n' "$PROG" "$1" >&2; exit 1; }
 # If the caller ignores SIGPIPE, bash cannot trap it: call this before writing a log or capturing output.
 drain() { echo -n >/dev/null 2>&1; }
 
+# mv that ignores Ctrl-C and cancel, so the move in progress finishes.
+move() {
+  local err status line
+  drain
+  err=$(trap '' INT TERM HUP; exec mv -n -- "$1" "$2" 2>&1)
+  status=$?
+  [ -n "$err" ] || return "$status"
+  while IFS= read -r line; do
+    # A volume that ignores ownership makes mv warn about every file it copies there.
+    [[ $status -eq 0 && $line == "mv: "*": set owner/group (was: "*"): Operation not permitted" ]] ||
+      printf '%s\n' "$line" >&2
+  done <<< "$err"
+  return "$status"
+}
+
 # Remove a lock only if its owner is gone. The .takeover mutex makes the
 # check-and-remove atomic, so two waiters cannot delete each other's new lock.
 take_stale_lock() {
@@ -138,7 +153,7 @@ undo_last() {
     if [ ! -e "$target" ] && [ ! -L "$target" ]; then
       printf 'failed (no longer in the destination): %s\n' "$target" >&2; FAILED=$((FAILED + 1)); continue
     fi
-    if mkdir -p -- "${src%/*}/" && (trap '' INT TERM HUP; exec mv -n -- "$target" "$src") && [ ! -e "$target" ] && [ ! -L "$target" ]; then
+    if mkdir -p -- "${src%/*}/" && move "$target" "$src" && [ ! -e "$target" ] && [ ! -L "$target" ]; then
       MOVED=$((MOVED + 1))
       emptied+=("${target%/*}")
     else
@@ -321,8 +336,7 @@ move_item() {
     MOVED=$((MOVED + 1))
     return
   fi
-  # mv ignores Ctrl-C and cancel, so the move in progress finishes.
-  if (trap '' INT TERM HUP; exec mv -n -- "$src" "$target") && [ ! -e "$src" ] && [ ! -L "$src" ]; then
+  if move "$src" "$target" && [ ! -e "$src" ] && [ ! -L "$src" ]; then
     MOVED=$((MOVED + 1))
     journal "$src" "$target"
   else
