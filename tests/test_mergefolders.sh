@@ -380,5 +380,15 @@ PATH="$c/bin:$PATH" "$script" --undo >/dev/null 2>&1 & cpid=$!
 /bin/sleep 0.5; kill -TERM "$cpid"; wait "$cpid"; status=$?
 check "interrupted undo can be finished" '[ $status -eq 130 ] && "$script" --undo >/dev/null && [ -f a/f1 ] && [ -f a/f2 ] && [ -f a/f3 ]'
 
+case_dir owner-warning; mkdir a out; touch a/f
+printf '#!/bin/bash\n[ "$1" != -n ] || printf "mv: x: %%s\\n" "set owner/group (was: 501/0): Operation not permitted" "other warning" >&2\nexec /bin/mv "$@"\n' > bin/mv; chmod +x bin/mv
+out=$(PATH="$c/bin:$PATH" "$script" --to out a 2>&1)
+check "ownership warning hidden on merge" '[[ $out != *set\ owner/group* ]] && [[ $out == *"other warning"* ]]'
+out=$(PATH="$c/bin:$PATH" "$script" --undo 2>&1)
+check "ownership warning hidden on undo" '[[ $out != *set\ owner/group* ]] && [[ $out == *"other warning"* ]] && [ -f a/f ]'
+printf '#!/bin/bash\necho "mv: x: set owner/group (was: 501/0): Operation not permitted" >&2; exit 1\n' > bin/mv
+out=$(PATH="$c/bin:$PATH" "$script" --to out a 2>&1)
+assert_contains "ownership warning kept when the move fails" "$out" "set owner/group"
+
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
