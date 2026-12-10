@@ -24,7 +24,7 @@
 <body>
 <a class="skip" href="#main">Skip to guide</a>
 <header><a class="brand" href="#main"><img src="assets/apple-touch-icon.png" alt="" width="40" height="40">Merge Folders</a>
-<nav aria-label="Guide"><a href="#install">Install</a><a href="#finder">Finder</a><a href="#terminal">Terminal</a><a href="#questions">Questions</a><a href="https://github.com/Davin-X/mergefolders">Source<span aria-hidden="true"> ↗</span></a></nav></header>
+<nav aria-label="Guide"><a href="#install">Install</a><a href="#finder">Finder</a><a href="#terminal">Terminal</a><a href="#questions">Questions</a><a href="https://github.com/Davin-X/mergefolders">Source<span aria-hidden="true"> ↗</span></a><button id="theme" type="button" aria-label="Switch light or dark theme">◐</button></nav></header>
 <main id="main">
 <section class="hero"><div><p class="kicker">An open-source macOS utility</p>
 <h1>Many folders.<br>One <em>home.</em></h1>
@@ -86,4 +86,21 @@ mergefolders --undo   # put them back</code></pre>
 <pre><code>pluginkit -r "/Applications/MergeFolders.app/Contents/PlugIns/MergeFoldersExt.appex"</code></pre><p>Move MergeFolders.app to the Trash. Remove the CLI with <code>brew uninstall mergefolders</code>, or <code>rm -i "$HOME/bin/mergefolders"</code> if you installed it another way.</p></details>
 </div></section>
 </main><footer><span>Merge Folders for macOS</span><span><a href="https://davin-x.github.io/">More apps</a> · <a href="https://github.com/Davin-X/mergefolders">Source</a> · <a href="https://github.com/Davin-X/mergefolders/blob/main/LICENSE">MIT licensed</a> · <a href="https://github.com/Davin-X/mergefolders/issues">Report an issue</a></span></footer>
+<script>
+(() => {
+  const root = document.documentElement, system = matchMedia('(prefers-color-scheme: dark)');
+  const darkShots = document.querySelectorAll('source[media="(prefers-color-scheme: dark)"]');
+  function apply(theme) {
+    if (theme !== 'light' && theme !== 'dark') return;
+    root.dataset.theme = theme;
+    darkShots.forEach(s => s.media = theme === 'dark' ? 'all' : 'not all');
+  }
+  try { apply(localStorage.getItem('app-theme')); } catch (e) {}
+  document.getElementById('theme').onclick = () => {
+    const next = (root.dataset.theme || (system.matches ? 'dark' : 'light')) === 'dark' ? 'light' : 'dark';
+    apply(next);
+    try { localStorage.setItem('app-theme', next); } catch (e) {}
+  };
+})();
+</script>
 </body></html>

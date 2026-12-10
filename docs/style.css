@@ -1,4 +1,7 @@
-:root { color-scheme: light; --ink:#163a31; --paper:#f8f6ef; --line:#a8b7ab; --green:#cfec99 }
+:root { color-scheme: light dark; --ink:light-dark(#163a31,#e2eee6); --paper:light-dark(#f8f6ef,#0f1a16); --line:light-dark(#a8b7ab,#34493f); --green:#cfec99 }
+:root[data-theme=light] { color-scheme:light }
+:root[data-theme=dark] { color-scheme:dark }
+#theme { border:0; background:none; color:inherit; font:inherit; font-size:1.2rem; cursor:pointer; padding:0 .3rem }
 * { box-sizing:border-box }
 body { margin:0; color:var(--ink); background:var(--paper); font:17px/1.6 "DM Sans","Avenir Next",sans-serif }
 header,main,footer { width:min(1100px,90%); margin:auto }
@@ -12,25 +15,25 @@ nav a:hover,.brand:hover { text-decoration:underline }
 .kicker,legend,.caption,footer { font: .85rem/1.5 "IBM Plex Mono",Menlo,monospace }
 h1,h2 { font-family:"Baskervville","Iowan Old Style",Georgia,serif; font-weight:normal; letter-spacing:-.05em; line-height:1.03 }
 h1 { font-size:clamp(2.6rem,7.9vw,6rem); margin:.3em 0 }
-h1 em { color:#336b48 }
+h1 em { color:light-dark(#336b48,#cfec99) }
 .hero p:not(.kicker) { max-width:36ch }
 .button,.download { display:inline-block; padding:.65em 1.15em; font-weight:650 }
-.button { background:var(--ink); color:white; border-radius:4px; margin-top:.6rem }
-.button:hover { background:#315d45 }
+.button { background:var(--ink); color:var(--paper); border-radius:4px; margin-top:.6rem }
+.button:hover { background:light-dark(#315d45,#b9d6c4) }
 .button span { margin-left:1rem }
-.demo { margin:0; min-width:0; border:1px solid #738774; border-radius:12px; background:linear-gradient(140deg,#e6ebd7,#dbe7c9); padding:clamp(1.1rem,3vw,2.5rem); box-shadow:6px 7px 0 #d5dbce }
+.demo { margin:0; min-width:0; border:1px solid #738774; border-radius:12px; background:linear-gradient(140deg,light-dark(#e6ebd7,#1a2b23),light-dark(#dbe7c9,#22352a)); padding:clamp(1.1rem,3vw,2.5rem); box-shadow:6px 7px 0 light-dark(#d5dbce,#07100c) }
 legend { padding:0 .6rem; background:var(--paper); border:1px solid var(--line); border-radius:2px }
 .demo input,.skip { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
 .demo label { display:inline-block; cursor:pointer; padding:.2rem .8rem; border-radius:1rem; font-size:.9rem }
 .demo label:hover { background:rgba(22,58,49,.08) }
-.demo input:checked + label { background:var(--ink); color:white }
-:focus-visible,.demo input:focus-visible + label { outline:3px solid #a34511; outline-offset:3px }
-.skip:focus { clip-path:none; width:auto; height:auto; background:white; padding:.5rem }
-.files { min-height:10.5rem; padding:1.5rem; margin:1.3rem 0 1rem; border:1px solid #afbea6; border-radius:5px; background:#fffcf2; font: .98rem/1.7 "IBM Plex Mono",Menlo,monospace }
+.demo input:checked + label { background:var(--ink); color:var(--paper) }
+:focus-visible,.demo input:focus-visible + label { outline:3px solid light-dark(#a34511,#f0a060); outline-offset:3px }
+.skip:focus { clip-path:none; width:auto; height:auto; background:var(--paper); padding:.5rem }
+.files { min-height:10.5rem; padding:1.5rem; margin:1.3rem 0 1rem; border:1px solid #afbea6; border-radius:5px; background:light-dark(#fffcf2,#111d18); font: .98rem/1.7 "IBM Plex Mono",Menlo,monospace }
 .files strong { display:block; margin-top:.5rem }
 .files strong:first-child { margin-top:0 }
 .files div { margin-left:.55rem; border-left:2px solid #b2c0a1; padding-left:1rem }
-mark { background:var(--green); color:inherit }
+mark { background:var(--green); color:#163a31 }
 .merged,#after:checked ~ .original { display:none }
 #after:checked ~ .merged { display:block }
 .chapter { border-top:1px solid var(--line); display:grid; grid-template-columns:1fr 1.8fr; gap:6%; padding:3.5rem 0; scroll-margin:1rem }
@@ -39,7 +42,7 @@ mark { background:var(--green); color:inherit }
 .chapter p:first-child,.chapter h3:first-child,.chapter ol { margin-top:0 }
 h3 { margin:1.8rem 0 .3rem }
 .download { padding-left:0 }
-pre { background:#173c32; color:#f1f6e4; padding:1rem 1.15rem; border-radius:5px; font-size:.87rem; line-height:1.45; overflow-x:auto }
+pre { background:#173c32; color:#f1f6e4; border:1px solid var(--line); padding:1rem 1.15rem; border-radius:5px; font-size:.87rem; line-height:1.45; overflow-x:auto }
 code { font-family:"IBM Plex Mono",Menlo,monospace }
 p code,li code { overflow-wrap:anywhere }
 li { margin-bottom:.8rem }
