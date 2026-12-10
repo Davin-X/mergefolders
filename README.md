@@ -178,3 +178,14 @@ git archive --format=zip --prefix=mergefolders/ -o docs/mergefolders-source.zip 
 ```
 
 [MIT license](LICENSE)
+
+## More Mac apps by me
+
+| | App | What it does |
+|:-:|---|---|
+| <a href="https://davin-x.github.io/project-purge/"><img src="https://davin-x.github.io/icons/project-purge.png" width="40" alt=""></a> | [**Project Purge**](https://davin-x.github.io/project-purge/) | See what's eating your developer disk, and clean it safely |
+| <a href="https://davin-x.github.io/visto-gallery/"><img src="https://davin-x.github.io/icons/vistogallery.png" width="40" alt=""></a> | [**VistoGallery**](https://davin-x.github.io/visto-gallery/) | Photo viewer, RAW editor and duplicate cleaner, with no cloud lock-in |
+| <a href="https://davin-x.github.io/dockmission/"><img src="https://davin-x.github.io/icons/dockmission.png" width="40" alt=""></a> | [**Dockmission**](https://davin-x.github.io/dockmission/) | Window switcher where every window keeps its seat |
+| <a href="https://github.com/Davin-X/nymbra"><img src="https://davin-x.github.io/icons/nymbra.png" width="40" alt=""></a> | [**Nymbra**](https://github.com/Davin-X/nymbra) | A native terminal emulator written from scratch |
+
+All of them: [davin-x.github.io](https://davin-x.github.io/)
