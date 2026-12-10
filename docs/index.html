@@ -24,7 +24,7 @@
 <body>
 <a class="skip" href="#main">Skip to guide</a>
 <header><a class="brand" href="#main"><img src="assets/apple-touch-icon.png" alt="" width="40" height="40">Merge Folders</a>
-<nav aria-label="Guide"><a href="#install">Install</a><a href="#finder">Finder</a><a href="#terminal">Terminal</a><a href="#questions">Questions</a><a href="https://github.com/Davin-X/mergefolders">Source<span aria-hidden="true"> ↗</span></a></nav></header>
+<nav aria-label="Guide"><a href="#install">Install</a><a href="#finder">Finder</a><a href="#terminal">Terminal</a><a href="#questions">Questions</a><a href="https://github.com/Davin-X/mergefolders">Source<span aria-hidden="true"> ↗</span></a><button id="theme" type="button" aria-label="Switch light or dark theme"><svg class="moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg><svg class="sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg></button></nav></header>
 <main id="main">
 <section class="hero"><div><p class="kicker">An open-source macOS utility</p>
 <h1>Many folders.<br>One <em>home.</em></h1>
@@ -85,5 +85,22 @@ mergefolders --undo   # put them back</code></pre>
 <details><summary>How do I update or uninstall?</summary><p>The app tells you when a newer release exists: every time you open it from Applications, and at most once a week in the merge window. To update, replace the app with the one from the <a href="https://github.com/Davin-X/mergefolders/releases/latest">latest release</a>, run <code>brew upgrade mergefolders</code>, or rerun the installer from new source. To uninstall, disable the Finder extension, quit Merge Folders, and run:</p>
 <pre><code>pluginkit -r "/Applications/MergeFolders.app/Contents/PlugIns/MergeFoldersExt.appex"</code></pre><p>Move MergeFolders.app to the Trash. Remove the CLI with <code>brew uninstall mergefolders</code>, or <code>rm -i "$HOME/bin/mergefolders"</code> if you installed it another way.</p></details>
 </div></section>
-</main><footer><span>Merge Folders for macOS</span><span><a href="https://github.com/Davin-X/mergefolders">Source</a> · <a href="https://github.com/Davin-X/mergefolders/blob/main/LICENSE">MIT licensed</a> · <a href="https://github.com/Davin-X/mergefolders/issues">Report an issue</a></span></footer>
+</main><footer><span>Merge Folders for macOS</span><span><a href="https://davin-x.github.io/">More apps</a> · <a href="https://github.com/Davin-X/mergefolders">Source</a> · <a href="https://github.com/Davin-X/mergefolders/blob/main/LICENSE">MIT licensed</a> · <a href="https://github.com/Davin-X/mergefolders/issues">Report an issue</a></span></footer>
+<script>
+(() => {
+  const root = document.documentElement, system = matchMedia('(prefers-color-scheme: dark)');
+  const darkShots = document.querySelectorAll('source[media="(prefers-color-scheme: dark)"]');
+  function apply(theme) {
+    if (theme !== 'light' && theme !== 'dark') return;
+    root.dataset.theme = theme;
+    darkShots.forEach(s => s.media = theme === 'dark' ? 'all' : 'not all');
+  }
+  try { apply(localStorage.getItem('app-theme')); } catch (e) {}
+  document.getElementById('theme').onclick = () => {
+    const next = (root.dataset.theme || (system.matches ? 'dark' : 'light')) === 'dark' ? 'light' : 'dark';
+    apply(next);
+    try { localStorage.setItem('app-theme', next); } catch (e) {}
+  };
+})();
+</script>
 </body></html>
