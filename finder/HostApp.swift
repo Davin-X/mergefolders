@@ -98,7 +98,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func buildWelcomeWindow() {
         window = makeWindow(title: "Merge Folders", height: 250)
 
-        let title = NSTextField(labelWithString: "Merge Folders is installed")
+        // Run from the disk image or Downloads, the Finder menu would vanish with that copy.
+        let installed = ["/Applications/", NSHomeDirectory() + "/Applications/"]
+            .contains { Bundle.main.bundlePath.hasPrefix($0) }
+        let title = NSTextField(labelWithString: installed
+            ? "Merge Folders is installed"
+            : "Drag Merge Folders to Applications first")
         title.font = .systemFont(ofSize: 16, weight: .semibold)
         add(title, frame: NSRect(x: 20, y: 200, width: 460, height: 22))
 
@@ -113,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         let button = NSButton(title: "Open Finder Extensions…", target: self, action: #selector(openExtensions))
         button.bezelStyle = .rounded
+        button.isEnabled = installed
         add(button, frame: NSRect(x: 20, y: 40, width: 200, height: 32))
 
         let version = NSTextField(labelWithString: "Version \(Self.currentVersion)")

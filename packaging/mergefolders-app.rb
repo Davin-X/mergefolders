@@ -4,7 +4,7 @@ cask "mergefolders-app" do
   version "@VERSION@"
   sha256 "@SHA256@"
 
-  url "https://github.com/@REPO@/releases/download/v#{version}/MergeFolders-#{version}.zip"
+  url "https://github.com/@REPO@/releases/download/v#{version}/MergeFolders.dmg"
   name "Merge Folders"
   desc "Finder menu to merge folders without overwriting same-named files"
   homepage "https://github.com/@REPO@"

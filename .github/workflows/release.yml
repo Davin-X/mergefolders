@@ -69,9 +69,10 @@ jobs:
       - name: Package release files
         run: |
           mkdir dist
-          ditto -c -k --keepParent finder/build/MergeFolders.app "dist/MergeFolders-$VERSION.zip"
+          bash finder/dmg.sh
+          cp finder/build/MergeFolders.dmg dist/
           cp mergefolders dist/mergefolders
-          app_sha=$(shasum -a 256 "dist/MergeFolders-$VERSION.zip" | cut -d' ' -f1)
+          app_sha=$(shasum -a 256 dist/MergeFolders.dmg | cut -d' ' -f1)
           cli_sha=$(shasum -a 256 dist/mergefolders | cut -d' ' -f1)
           base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
           sed -e '/^#/d' -e "s|@VERSION@|$VERSION|g" -e "s|@URL@|$base/mergefolders|g" -e "s|@SHA256@|$cli_sha|g" \
@@ -80,9 +81,10 @@ jobs:
             sed -e "s|@VERSION@|$VERSION|g" -e "s|@SHA256@|$app_sha|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" \
               packaging/mergefolders-app.rb > dist/mergefolders-app.rb
           fi
+          sed -e "s|@VERSION@|$VERSION|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" packaging/release-notes.md > "$RUNNER_TEMP/notes.md"
           (cd dist && shasum -a 256 * > SHA256SUMS)
 
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "Merge Folders $VERSION"
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --notes-file "$RUNNER_TEMP/notes.md" --generate-notes --title "Merge Folders $VERSION"
