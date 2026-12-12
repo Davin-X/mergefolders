@@ -19,7 +19,7 @@ jobs:
       - uses: actions/configure-pages@v5
       - name: Include the source matching this guide
         run: git archive --format=zip --prefix=mergefolders/ -o docs/mergefolders-source.zip HEAD
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: docs
   deploy:
