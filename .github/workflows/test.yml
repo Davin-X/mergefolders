@@ -18,3 +18,4 @@ jobs:
           "$app/Contents/Resources/mergefolders" --version
           lipo -archs "$app/Contents/MacOS/MergeFolders" | grep -q 'x86_64 arm64'
           nm -u "$app/Contents/PlugIns/MergeFoldersExt.appex/Contents/MacOS/MergeFoldersExt" | grep _NSExtensionMain
+          bash finder/dmg.sh

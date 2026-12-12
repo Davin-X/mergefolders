@@ -33,7 +33,7 @@ Requires macOS 13 or later, on Apple silicon or Intel.
 
 | You want | Do this |
 | --- | --- |
-| **Finder menu** (and Terminal) | Download `MergeFolders-<version>.zip` from the [latest release](https://github.com/Davin-X/mergefolders/releases/latest), unzip it, move **MergeFolders.app** to Applications, and open it once. |
+| **Finder menu** (and Terminal) | [Download **MergeFolders.dmg**](https://github.com/Davin-X/mergefolders/releases/latest/download/MergeFolders.dmg), open it, drag **MergeFolders** onto **Applications**, and open it from there once. |
 | **Terminal only** | `brew install Davin-X/tap/mergefolders` |
 | **Build it yourself** | See [From source](#from-source). |
 
@@ -127,7 +127,7 @@ Finder merges write diagnostics to `~/Library/Logs/MergeFolders.log`.
 
 ## Update or uninstall
 
-**Update.** The app tells you when a newer release exists: every time you open it from Applications, and at most once a week in the merge window. Replace the app with the new download, run `brew upgrade mergefolders`, or rerun the source install.
+**Update.** The app tells you when a newer release exists: every time you open it from Applications, and at most once a week in the merge window. Quit it, download the new DMG and drag the app onto **Applications** again, choosing **Replace**. For the Terminal command, run `brew upgrade mergefolders`, or rerun the source install.
 
 **Uninstall the app.** Quit Merge Folders, switch off its Finder extension, then, while the app is still in Applications, run:
 
@@ -155,6 +155,7 @@ Building the app needs write access to `/Applications` and Apple's Command Line 
 ```sh
 bash tests/test_mergefolders.sh      # CLI tests
 bash finder/build.sh --build-only    # universal app at finder/build/MergeFolders.app
+bash finder/dmg.sh                   # then pack it into finder/build/MergeFolders.dmg
 ```
 
 The build signs ad hoc; set `SIGN_IDENTITY="Developer ID Application: …"` to sign for notarization. CI checks the signature, both architectures, the extension and the bundled CLI.
@@ -162,7 +163,7 @@ The build signs ad hoc; set `SIGN_IDENTITY="Developer ID Application: …"` to s
 The version lives only in the `VERSION=` line of `mergefolders`. To release:
 
 1. Bump `VERSION=`, commit, and push a matching tag: `git tag v0.3.0 && git push origin v0.3.0`.
-2. The **release** workflow tests, builds, and publishes `MergeFolders-<version>.zip`, the `mergefolders` script, `SHA256SUMS`, and a filled-in `mergefolders.rb`.
+2. The **release** workflow tests, builds, and publishes `MergeFolders.dmg`, the `mergefolders` script, `SHA256SUMS`, and a filled-in `mergefolders.rb`.
 3. Copy `mergefolders.rb` into `Formula/` of [Davin-X/homebrew-tap](https://github.com/Davin-X/homebrew-tap).
 
 For a signed, notarized app, add the repository secrets `MACOS_CERT_P12` (base64 Developer ID Application certificate), `MACOS_CERT_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, and `APPLE_APP_PASSWORD`. The workflow then signs with the hardened runtime, notarizes, staples, and also attaches a cask, `mergefolders-app.rb`, for `Casks/` in the tap.

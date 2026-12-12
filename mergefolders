@@ -11,7 +11,7 @@
 # Bundles (apps, photo libraries, ...) are never merged inside; each moves as one item.
 set -u
 
-VERSION=0.3.4
+VERSION=0.3.5
 PROG=${0##*/}
 LOG_DIR=${MERGEFOLDERS_LOG_DIR:-$HOME/Library/Logs/MergeFolders}
 DEST=""
