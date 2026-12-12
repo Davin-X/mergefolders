@@ -16,7 +16,7 @@ labels: bug
 
 **Environment**
 - macOS version:
-- Installed with: `./install.sh` / `./install.sh --cli-only`
+- Installed with: DMG / Homebrew / `./install.sh` / `./install.sh --cli-only`
 - Version / commit:
 
 **Log** — last ~30 lines of `~/Library/Logs/MergeFolders.log`:
