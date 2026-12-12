@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - name: Include the source matching this guide
         run: git archive --format=zip --prefix=mergefolders/ -o docs/mergefolders-source.zip HEAD
       - uses: actions/upload-pages-artifact@v5
