@@ -37,7 +37,11 @@ Requires macOS 13 or later, on Apple silicon or Intel.
 | **Terminal only** | `brew install Davin-X/tap/mergefolders` |
 | **Build it yourself** | See [From source](#from-source). |
 
-The app is not notarized yet. If macOS says it cannot be verified, open **System Settings → Privacy & Security** and click **Open Anyway**.
+The app is not notarized yet. If macOS says it cannot be verified, open **System Settings → Privacy & Security** and click **Open Anyway**. Still blocked? If you downloaded it from the release page, run this in Terminal:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/MergeFolders.app
+```
 
 To also use the app's Terminal command, link it into `~/bin`:
 
