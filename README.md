@@ -4,6 +4,7 @@
 
 <p align="center">
 Combine folders from Finder or Terminal without losing a single file.<br>
+Listed on <a href="https://github.com/jaywcjlove/awesome-mac#finder-tools">Awesome Mac</a>.<br>
 <a href="https://github.com/Davin-X/mergefolders/releases/latest"><img src="https://img.shields.io/github/v/release/Davin-X/mergefolders?label=Download" alt="Latest release"></a>
 <img src="https://img.shields.io/badge/macOS-13%2B-blue" alt="macOS 13 or later">
 <a href="LICENSE"><img src="https://img.shields.io/github/license/Davin-X/mergefolders" alt="MIT license"></a>
